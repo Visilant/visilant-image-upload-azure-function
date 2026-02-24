@@ -7,12 +7,13 @@
     "watch": "tsc -w",
     "clean": "rimraf dist",
     "prestart": "npm run clean && npm run build",
-    "start": "func start",
+    "start": "npx func start",
+    "dev": "npm run build && concurrently \"npm run watch\" \"nodemon --watch dist --delay 2 -e js,json --exec 'npx func start'\"",
+    "deploy": "npm run build && bash deploy-azure.sh",
     "test": "echo \"No tests yet...\""
   },
   "dependencies": {
     "@azure/storage-blob": "^12.15.0",
-    "azure-function-express": "^2.0.0",
     "dotenv": "^16.3.1",
     "formidable": "^3.5.0",
     "multer": "^1.4.5-lts.1",
@@ -20,6 +21,9 @@
   },
   "devDependencies": {
     "@azure/functions": "^3.0.0",
+    "azure-functions-core-tools": "^4",
+    "concurrently": "^9.1.0",
+    "nodemon": "^3.1.9",
     "@types/multer": "^1.4.7",
     "@types/node": "^20.17.24",
     "rimraf": "^5.0.0",
