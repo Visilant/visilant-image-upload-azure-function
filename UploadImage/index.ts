@@ -267,6 +267,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
         const fileParts = form.getAll("file");
         const patientIdRaw = form.getAll("patientId");
         const visitIdRaw = form.getAll("visitId");
+        const typeRaw = form.getAll("type");
 
         const uuids = (uuidParts || []).map((p: { value: Buffer }) => (p?.value ? p.value.toString() : ""));
         const files = (fileParts || []).map((p: { value: Buffer; contentType?: string; fileName?: string }) => ({
@@ -277,6 +278,7 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
 
         const patientId = (patientIdRaw && patientIdRaw[0]?.value) ? patientIdRaw[0].value.toString() : "";
         const visitId = (visitIdRaw && visitIdRaw[0]?.value) ? visitIdRaw[0].value.toString() : "";
+        const imageType = (typeRaw && typeRaw[0]?.value) ? typeRaw[0].value.toString() : null;
 
         if (!patientId.trim()) {
             sendError(context, 400, "Missing or empty form field: patientId", "VALIDATION_ERROR");
@@ -310,7 +312,21 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
             encrypt
         );
 
-        const body = JSON.stringify(blobs.map((b) => clean(b as Record<string, unknown>)));
+        const body = JSON.stringify(
+            blobs.map((b) =>
+                clean({
+                    id: b.id,
+                    visit_id: visitId.trim(),
+                    patient_id: patientId.trim(),
+                    image_path: b.image_path,
+                    image_name: b.image_name.split("/").pop() ?? b.image_name,
+                    status: b.status,
+                    diagnosable: null,
+                    quality_params: null,
+                    type: imageType,
+                } as Record<string, unknown>)
+            )
+        );
 
         if (!baseUrlForRequest) {
             context.res = {
@@ -321,9 +337,9 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
             return;
         }
 
-        const putUrl = `${baseUrlForRequest}/image/multiple`;
-        const response = await fetch(putUrl, {
-            method: "PUT",
+        const postUrl = `${baseUrlForRequest}/image/multiple`;
+        const response = await fetch(postUrl, {
+            method: "POST",
             headers: {
                 ...(req.headers["authorization"] && { Authorization: req.headers["authorization"] }),
                 Accept: "application/json",
@@ -337,9 +353,9 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
             const message =
                 data?.message ||
                 (response.status === 404
-                    ? `Upstream API returned 404. Check that PUT ${putUrl} exists on your Node API.`
+                    ? `Upstream API returned 404. Check that POST ${postUrl} exists on your Node API.`
                     : `Upstream API returned ${response.status}`);
-            throw new ApiError(message, response.status, { ...data, url: putUrl });
+            throw new ApiError(message, response.status, { ...data, url: postUrl });
         }
 
         const uploadedDetails = blobs.map((b) => clean(b as Record<string, unknown>));
