@@ -117,15 +117,33 @@ function startsWithJpegMagic(buf: Buffer): boolean {
     return buf.length >= 3 && buf.subarray(0, 3).equals(JPEG_MAGIC);
 }
 
+async function withRetry<T>(op: () => Promise<T>, label: string): Promise<T> {
+    const max = 4;
+    let lastErr: unknown;
+    for (let attempt = 1; attempt <= max; attempt++) {
+        try {
+            return await op();
+        } catch (e: any) {
+            lastErr = e;
+            const status = e?.statusCode ?? e?.response?.status;
+            const retriable = !status || (status >= 500 && status < 600) || status === 408 || status === 429;
+            if (!retriable || attempt === max) throw e;
+            const delayMs = 200 * 2 ** (attempt - 1);
+            console.error(`[retry] ${label} attempt ${attempt}/${max - 1} failed (${e?.code ?? status ?? 'err'}), sleeping ${delayMs}ms`);
+            await new Promise((r) => setTimeout(r, delayMs));
+        }
+    }
+    throw lastErr;
+}
+
 async function blobFirstBytes(container: ContainerClient, name: string, n: number): Promise<Buffer> {
     const bc = container.getBlobClient(name);
-    // downloadToBuffer(offset, count)
-    return await bc.downloadToBuffer(0, n);
+    return withRetry(() => bc.downloadToBuffer(0, n), `firstBytes ${name}`);
 }
 
 async function downloadFullBlob(container: ContainerClient, name: string): Promise<Buffer> {
     const bc = container.getBlobClient(name);
-    return await bc.downloadToBuffer();
+    return withRetry(() => bc.downloadToBuffer(), `download ${name}`);
 }
 
 async function uploadPlainJpeg(
@@ -134,9 +152,10 @@ async function uploadPlainJpeg(
     data: Buffer,
 ): Promise<void> {
     const bc = container.getBlockBlobClient(name);
-    await bc.uploadData(data, {
-        blobHTTPHeaders: { blobContentType: 'image/jpeg' },
-    });
+    await withRetry(
+        () => bc.uploadData(data, { blobHTTPHeaders: { blobContentType: 'image/jpeg' } }),
+        `upload ${name}`,
+    );
 }
 
 /** Hand-rolled concurrency pool over an async iterable. */
@@ -177,11 +196,12 @@ async function processBlob(
     dryRun: boolean,
 ): Promise<BlobOutcome> {
     try {
-        // HEAD first — cheap metadata fetch.
-        const props = await container.getBlobClient(name).getProperties();
+        const props = await withRetry(
+            () => container.getBlobClient(name).getProperties(),
+            `getProperties ${name}`,
+        );
         const contentType = props.contentType ?? '';
 
-        // Fast path: already plaintext JPEG.
         if (contentType === 'image/jpeg') {
             try {
                 const first3 = await blobFirstBytes(container, name, 3);
@@ -189,7 +209,7 @@ async function processBlob(
                     return { kind: 'alreadyPlain' };
                 }
             } catch (e: any) {
-                // Fall through to decrypt attempt.
+                console.error(`[${name}] fast-path magic check failed, falling through: ${e?.message ?? e}`);
             }
         }
 
