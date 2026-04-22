@@ -54,20 +54,23 @@ Deploy with `func azure functionapp publish <name>` from the
 
 Blobs already in Azure are still ciphertext — deploy alone does not fix them.
 
-1. **Dry run** (no writes):
+1. **Dry run** (no writes). `DRY_RUN` defaults to `true`, so this is the default mode:
    ```
-   DRY_RUN=1 CONTAINER=visilant-sceh-images \
-   SECRET_KEY='Visilant98!' \
-   AZURE_STORAGE_CONNECTION_STRING='...' \
-   node scripts/backfill-decrypt.ts
+   AZURE_STORAGE_ACCOUNT=visilantprod \
+   AZURE_STORAGE_SAS='<sas>' \
+   CONTAINERS=visilant-sceh-images \
+   PASSWORD='Visilant98!' \
+   npx tsx scripts/backfill-decrypt.ts --limit 100
    ```
-   Record `{total, encrypted, already_plain, errors}`. Sanity-check counts
-   against container size (`az storage blob list --num-results 1 --output tsv | wc`).
-2. **Real run, one container at a time** (SCEH first). Rate limit: cap at
-   ~20 blobs/sec to stay well under Azure's per-account IOPS and avoid
-   throttling the live app. Pause ~5 min between containers so Function App
+   Record `{scanned, alreadyPlain, decryptedAndRewritten, errors}`. Sanity-check
+   counts against container size
+   (`az storage blob list --num-results 1 --output tsv | wc`).
+2. **Real run, one container at a time** (SCEH first). Opt into mutations with
+   `DRY_RUN=false`. Rate limit: `CONCURRENCY=8` (the default) stays well under
+   Azure's per-account IOPS. Pause ~5 min between containers so Function App
    writes don't collide with rewrites of just-uploaded blobs.
-3. Re-run dry mode afterwards; `encrypted` should be 0.
+3. Re-run dry mode afterwards; `decryptedAndRewritten` should be 0 and
+   `alreadyPlain` should cover the container.
 
 ## Post-backfill verification
 

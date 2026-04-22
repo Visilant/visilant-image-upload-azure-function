@@ -327,27 +327,35 @@ async function main(): Promise<void> {
             if (containerTargets.some((t) => t.name === c.ref.name)) c.target = true;
         }
 
-        // Pick one sample for full-body decode (prefer a non-target so the target
-        // gets its own full-body check below).
+        // Pick one non-target sample for full-body decode; targets all get full-body.
         const fullBodyIdx = allChecks.findIndex((c) => !c.target);
 
-        for (let i = 0; i < allChecks.length; i++) {
-            const { ref, target } = allChecks[i];
-            const full = target || i === fullBodyIdx;
-            const res = await checkBlob(account, sas, ref, target, full);
+        const concurrency = Number(process.env.CONCURRENCY || 8);
+        const results: BlobCheck[] = new Array(allChecks.length);
+        let next = 0;
+        async function worker() {
+            while (true) {
+                const i = next++;
+                if (i >= allChecks.length) return;
+                const { ref, target } = allChecks[i];
+                const full = target || i === fullBodyIdx;
+                results[i] = await checkBlob(account, sas, ref, target, full);
+            }
+        }
+        await Promise.all(Array.from({ length: concurrency }, worker));
 
-            if (!target) {
+        for (const res of results) {
+            if (!res.target) {
                 report.sampled += 1;
                 if (res.ok) report.ok += 1;
                 else if (res.error?.startsWith("content-type=")) report.bad_content_type += 1;
                 else if (res.error?.startsWith("missing SOI")) report.bad_magic += 1;
                 else report.unreadable += 1;
-            }
-            if (target) {
+            } else {
                 report.targets_tested += 1;
                 if (res.ok) report.targets_ok += 1;
                 else {
-                    report.failing_targets.push({ name: ref.name, reason: res.error || "unknown" });
+                    report.failing_targets.push({ name: res.blob.name, reason: res.error || "unknown" });
                     anyTargetFailed = true;
                 }
             }
