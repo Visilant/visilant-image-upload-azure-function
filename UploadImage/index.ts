@@ -1,13 +1,11 @@
 import { AzureFunction, Context, HttpRequest } from "@azure/functions";
 import { BlobServiceClient, ContainerClient } from "@azure/storage-blob";
-import { encryptBuffer } from "./encryption";
 
 require("dotenv").config();
 
 // --- Config ---
 const connString = process.env.AZURE_STORAGE_CONNECTION_STRING || "";
 const defaultContainerName = process.env.CONTAINER_NAME || "";
-const secretKey = process.env.SECRET_KEY || process.env.KEY || "";
 const azureAccountName = process.env.AZURE_CONTAINER || "";
 
 /** Default container -> base URL map. Override with CONTAINER_BASE_URL_MAP env. */
@@ -148,22 +146,15 @@ function getBlobClient() {
     return blobClient;
 }
 
-async function uploadEncrypted(
+async function uploadBlob(
     containerClient: ContainerClient,
     blobName: string,
     fileData: Buffer,
-    contentType: string,
-    encrypt: boolean
+    contentType: string
 ): Promise<void> {
-    let data = fileData;
-    let uploadContentType = contentType;
-    if (encrypt && secretKey) {
-        data = encryptBuffer(fileData, secretKey);
-        uploadContentType = "application/octet-stream";
-    }
     const blockBlobClient = containerClient.getBlockBlobClient(blobName);
-    await blockBlobClient.uploadData(data, {
-        blobHTTPHeaders: { blobContentType: uploadContentType },
+    await blockBlobClient.uploadData(fileData, {
+        blobHTTPHeaders: { blobContentType: contentType },
     });
 }
 
@@ -172,8 +163,7 @@ async function uploadMultiple(
     patientId: string,
     visitId: string,
     uuids: string[],
-    files: Array<{ value: Buffer; contentType?: string; fileName?: string }>,
-    encrypt: boolean
+    files: Array<{ value: Buffer; contentType?: string; fileName?: string }>
 ): Promise<Array<{ id: string; image_path: string; image_name: string; status: string }>> {
     if (uuids.length !== files.length) {
         throw new ValidationError(
@@ -190,12 +180,11 @@ async function uploadMultiple(
             const blobName = buildBlobName(patientId, visitId, tableUuid, ext);
             const fileBuffer = Buffer.isBuffer(file.value) ? file.value : Buffer.from(file.value as ArrayBuffer);
 
-            await uploadEncrypted(
+            await uploadBlob(
                 containerClient,
                 blobName,
                 fileBuffer,
-                file.contentType || "image/jpeg",
-                encrypt
+                file.contentType || "image/jpeg"
             );
 
             const baseUrlBlob = azureAccountName
@@ -297,19 +286,12 @@ const httpTrigger: AzureFunction = async function (context: Context, req: HttpRe
             return;
         }
 
-        let encrypt = (req.query?.encrypt as string) !== "false" && (req.headers["x-encrypt"] as string) !== "false";
-        if (encrypt && !secretKey) {
-            context.log("SECRET_KEY not set; uploading without encryption");
-            encrypt = false;
-        }
-
         const blobs = await uploadMultiple(
             containerName,
             patientId.trim(),
             visitId.trim(),
             uuids.map((u) => u.trim()),
-            files,
-            encrypt
+            files
         );
 
         const body = JSON.stringify(
