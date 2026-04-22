@@ -8,7 +8,8 @@
     "clean": "rimraf dist",
     "prestart": "npm run clean && npm run build",
     "start": "func start",
-    "test": "echo \"No tests yet...\""
+    "test": "echo \"No tests yet...\"",
+    "backfill": "tsx scripts/backfill-decrypt.ts"
   },
   "dependencies": {
     "@azure/storage-blob": "^12.15.0",
