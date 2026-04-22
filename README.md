@@ -1,6 +1,6 @@
 # Visilant Azure Image Upload
 
-An Azure Functions app that accepts multipart image uploads, encrypts them with AES-256-CBC, stores them in Azure Blob Storage, and forwards metadata to an upstream Node API. Supports multi-tenant routing via configurable container and URL maps.
+An Azure Functions app that accepts multipart image uploads, stores them in Azure Blob Storage, and forwards metadata to an upstream Node API. Supports multi-tenant routing via configurable container and URL maps.
 
 For full technical details see [DOCUMENTATION.md](DOCUMENTATION.md).
 
@@ -30,7 +30,6 @@ For full technical details see [DOCUMENTATION.md](DOCUMENTATION.md).
    AZURE_STORAGE_CONNECTION_STRING=<your-connection-string>
    CONTAINER_NAME=<default-container>
    AZURE_CONTAINER=<storage-account-name>
-   SECRET_KEY=<encryption-password-min-8-chars>
    BASE_URL=http://127.0.0.1:3004
    ```
 
@@ -57,7 +56,7 @@ Authorization: Bearer <token>
 | `visitId` | Yes | Visit identifier |
 | `type` | No | Image type classification |
 
-Optional headers: `x-container` (target container), `x-encrypt: false` (disable encryption).
+Optional headers: `x-container` (target container).
 
 ---
 
@@ -66,7 +65,6 @@ Optional headers: `x-container` (target container), `x-encrypt: false` (disable 
 ```
 UploadImage/
 ├── index.ts        # HTTP handler, validation, upload logic
-├── encryption.ts   # AES-256-CBC encryption (PBKDF2 key derivation)
 ├── function.json   # Azure Function binding (POST, anonymous)
 └── environment.d.ts
 host.json           # Runtime config
